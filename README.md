@@ -110,6 +110,17 @@ renderLights(ctx, cellSize, lightViews, false);
   share the depth queue; lights arrive with lit-area polygons the consumer has
   already resolved against its own occlusion world (`drawIsoWorldFrame`,
   `drawIsoLights`).
+- `SceneIsoWallFaceLight` / `SceneIsoWallLightContribution` — height-aware
+  wall-face shading (`buildIsoWallFaceLightPainters`): the consumer resolves
+  each exposed face's illumination through its own lighting engine against
+  explicit emitter/receiver geometry (emitter heights, face normals and
+  sample points are consumer knowledge — this package has no wall/floor
+  vocabulary), and hands over per-light `{ color, intensity, bottom, top }`
+  contributions: the surface-illumination scalars at the face's bottom and
+  top edge midpoints. The builder projects the face quad, clips to it and
+  composites one additive vertical gradient per contribution; the painters
+  join the ordinary depth queue at the wall cell's depth, so depth ordering
+  and painter integration behave like any other painter.
 - `SceneActorView` / `SceneItemView` / `SceneHeroOverlayView` /
   `SceneFloatingText` — the animated planes.
 

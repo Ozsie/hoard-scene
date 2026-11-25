@@ -21,6 +21,7 @@ export * from './isoTiles';
 export * from './isoFog';
 export * from './isoPits';
 export * from './isoCanvas';
+export * from './isoWallLights';
 export * from './frameRateGovernor';
 export * from './cellVocabulary';
 export * from './tileTextureCache';
