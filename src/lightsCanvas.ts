@@ -7,7 +7,7 @@
 import { LightEffect } from './cellVocabulary';
 import { gradientStopColor } from './colors';
 import type { ScenePoint } from './contracts';
-import type { SceneLightView } from './lightsView';
+import type { SceneLightEmission, SceneLightView } from './lightsView';
 
 // Ambient (dungeon-wide) light level used when a dungeon does not specify
 // one: 1 = fully lit, 0 = pitch black.
@@ -246,6 +246,32 @@ const renderAura = (
   );
 };
 
+// Maps a falloff curve onto gradient stops, evenly over [0, 1]: the
+// consumer-resolved sample array when present, else the legacy nine-stop
+// quadratic. Shared by the glow and the emission core so both attenuate
+// identically.
+const addFalloffStops = (
+  gradient: CanvasGradient,
+  color: string,
+  peak: number,
+  samples: number[] | undefined,
+) => {
+  if (samples !== undefined && samples.length >= 2) {
+    for (let i = 0; i < samples.length; i += 1) {
+      gradient.addColorStop(
+        i / (samples.length - 1),
+        gradientStopColor(color, peak * samples[i]),
+      );
+    }
+  } else {
+    const falloffStops = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
+    falloffStops.forEach((t) => {
+      const alpha = peak * Math.pow(1 - t, 2);
+      gradient.addColorStop(t, gradientStopColor(color, alpha));
+    });
+  }
+};
+
 // Builds the light's radial gradient. One continuous falloff, bright at the
 // source and fading out at the radius. Canvas interpolates linearly between
 // stops, so the curve is sampled densely — a coarse stop set (or a separate
@@ -256,7 +282,9 @@ const renderAura = (
 // (sampled scalars from center to edge), the samples become the stops,
 // mapped evenly onto [0, 1] — both projections then attenuate identically.
 // Without samples the legacy nine-stop quadratic is used, so consumers
-// that do not opt in keep their historical output.
+// that do not opt in keep their historical output. `glowScale` (M4)
+// restrains the glow peak so overlapping lights do not wash the artwork
+// out; it defaults to 1, the legacy peak.
 const createLightGradient = (
   ctx: CanvasRenderingContext2D,
   view: SceneLightView,
@@ -264,7 +292,6 @@ const createLightGradient = (
 ) => {
   const center = view.center;
   const color = view.color;
-  const intensity = view.intensity;
   const radiusPx = view.radius;
   const gradient = ctx.createRadialGradient(
     center.x,
@@ -276,24 +303,53 @@ const createLightGradient = (
   );
   const peakIntensity = Math.min(
     1,
-    intensity * 1.5 * (scaleOverride ?? view.intensityScale),
+    view.intensity *
+      1.5 *
+      (scaleOverride ?? view.intensityScale) *
+      (view.glowScale ?? 1),
   );
-  const samples = view.falloff;
-  if (samples !== undefined && samples.length >= 2) {
-    for (let i = 0; i < samples.length; i += 1) {
-      gradient.addColorStop(
-        i / (samples.length - 1),
-        gradientStopColor(color, peakIntensity * samples[i]),
-      );
-    }
-  } else {
-    const falloffStops = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
-    falloffStops.forEach((t) => {
-      const alpha = peakIntensity * Math.pow(1 - t, 2);
-      gradient.addColorStop(t, gradientStopColor(color, alpha));
-    });
-  }
+  addFalloffStops(gradient, color, peakIntensity, view.falloff);
   return gradient;
+};
+
+// The source emission core (M4): a small bright disc at the light's
+// center, separate from the wide glow. Same falloff curve, scaled to the
+// core's own radius.
+const createEmissionGradient = (
+  ctx: CanvasRenderingContext2D,
+  view: SceneLightView,
+  emission: SceneLightEmission,
+) => {
+  const gradient = ctx.createRadialGradient(
+    view.center.x,
+    view.center.y,
+    0,
+    view.center.x,
+    view.center.y,
+    Math.max(emission.radiusPx, 0.01),
+  );
+  const peak = Math.min(1, Math.max(0, emission.intensity));
+  addFalloffStops(gradient, view.color, peak, view.falloff);
+  return gradient;
+};
+
+// Draws the emission core clipped to the light's lit-area polygon, so the
+// bright source never spills past the visibility boundary: the traced
+// path is the polygon, and the core gradient is transparent beyond the
+// core radius.
+const fillEmission = (
+  ctx: CanvasRenderingContext2D,
+  view: SceneLightView,
+  emission: SceneLightEmission,
+  blurPx: number,
+) => {
+  if (view.polygon.length < 3 || emission.radiusPx <= 0) return;
+  fillLightShape(
+    ctx,
+    (c) => traceLightPolygonPath(c, view.polygon),
+    createEmissionGradient(ctx, view, emission),
+    blurPx,
+  );
 };
 
 // Renders the light's full-brightness output directly onto `ctx` — the

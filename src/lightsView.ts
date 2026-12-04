@@ -19,6 +19,17 @@ export type SceneSparkle = {
   alpha: number;
 };
 
+// The bright source itself, separate from the wide glow: a small core at
+// the light's center. Resolved by the adapter (e.g. a fixed fraction of
+// the radius); without it the glow alone is drawn (legacy output).
+export type SceneLightEmission = {
+  // Radius of the emission core in world pixels.
+  radiusPx: number;
+  // Peak brightness of the core, 0..1 (already including intensity and
+  // the animation scale).
+  intensity: number;
+};
+
 // One light resolved for the current frame.
 export type SceneLightView = {
   // The light's center in world pixels, with alignment, ceiling and
@@ -61,6 +72,17 @@ export type SceneLightView = {
   // the renderer keeps its legacy built-in curve, so existing consumers
   // are unaffected.
   falloff?: number[];
+  // Optional source emission core (M4): drawn in addition to the glow when
+  // present; without it the output is the historical glow alone.
+  emission?: SceneLightEmission;
+  // Optional glow restraint (M4): multiplies the glow's peak brightness so
+  // overlapping lights sum less aggressively and do not wash the artwork
+  // out. Default 1 — the legacy peak.
+  glowScale?: number;
+  // Optional scale of this light's contribution to the separate
+  // artwork-modulating illumination mask (`renderSceneIllumination`).
+  // Default 1. The illumination mask carries no colour and no glow boost.
+  illuminationScale?: number;
 };
 
 // The visible part of the world, in grid cells: the rectangle starting at
